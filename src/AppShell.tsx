@@ -210,7 +210,7 @@ export default function AppShell() {
   const blockedRegistration = !platform.flags.selfRegistration && location.pathname.startsWith('/register');
 
   return (
-    <div className="min-h-screen bg-background flex flex-col font-sans selection:bg-accent-green selection:text-primary-container">
+    <div className="min-h-screen bg-background text-on-surface flex flex-col font-sans selection:bg-accent-green selection:text-primary-container">
       <SkipToContent />
       <main id="main-content" className="flex-grow flex flex-col">
         {blockedByMaintenance ? (

@@ -56,6 +56,17 @@
   color-scheme: dark;
 }
 
+body {
+  background-color: var(--color-background);
+  color: var(--color-on-surface);
+}
+
+.dark input,
+.dark select,
+.dark textarea {
+  color: var(--color-on-surface);
+}
+
 /* Map standard solid color elements to dark mode variants for seamless dark mode */
 .dark .bg-white,
 .dark .bg-white\/95 {
@@ -69,16 +80,6 @@
 .dark .text-\[\#013220\],
 .dark .text-primary-container {
   color: var(--color-primary) !important;
-}
-
-/* Solid bright-green (#4ADE80 / accent-green) buttons & badges must keep dark text in dark mode */
-.dark .bg-\[\#4ADE80\],
-.dark .bg-accent-green,
-.dark .bg-\[\#4ADE80\] .text-\[\#013220\],
-.dark .bg-accent-green .text-\[\#013220\],
-.dark .bg-\[\#4ADE80\] .text-primary-container,
-.dark .bg-accent-green .text-primary-container {
-  color: #001b0f !important;
 }
 
 .dark .bg-\[\#013220\],
@@ -99,28 +100,94 @@
   border-color: var(--color-primary) !important;
 }
 
-.dark .text-amber-700 {
-  color: #f59e0b !important; /* warm amber for readability */
+.dark .stroke-\[\#013220\] {
+  stroke: var(--color-primary) !important;
 }
 
-.dark .text-emerald-700 {
-  color: #34d399 !important; /* clear emerald for readability */
+/* Ensure dark utility text classes remain readable on dark surfaces */
+.dark .text-amber-700,
+.dark .text-amber-800,
+.dark .text-amber-900,
+.dark .text-amber-950 {
+  color: #fbbf24 !important;
 }
 
-.dark .text-red-700 {
-  color: #f87171 !important; /* light red */
-}
-
-.dark .bg-red-50 {
-  background-color: rgba(239, 68, 68, 0.1) !important;
-}
-
+.dark .text-emerald-700,
+.dark .text-emerald-800,
+.dark .text-emerald-900,
+.dark .text-emerald-950,
 .dark .text-green-800 {
   color: #34d399 !important;
 }
 
-.dark .bg-green-50 {
-  background-color: rgba(16, 185, 129, 0.1) !important;
+.dark .text-red-700,
+.dark .text-red-800,
+.dark .text-red-900 {
+  color: #f87171 !important;
+}
+
+.dark .text-sky-700,
+.dark .text-sky-800,
+.dark .text-sky-900,
+.dark .text-sky-950,
+.dark .text-blue-700,
+.dark .text-blue-800 {
+  color: #38bdf8 !important;
+}
+
+.dark .text-violet-700,
+.dark .text-violet-800,
+.dark .text-indigo-700 {
+  color: #c4b5fd !important;
+}
+
+.dark .text-gray-600,
+.dark .text-gray-700,
+.dark .text-gray-800,
+.dark .text-gray-900,
+.dark .text-neutral-500,
+.dark .text-neutral-600 {
+  color: var(--color-on-surface-variant) !important;
+}
+
+/* Ensure light pastel backgrounds adapt cleanly in dark mode */
+.dark .bg-red-50,
+.dark .bg-red-100 {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+}
+
+.dark .bg-green-50,
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/40,
+.dark .bg-emerald-50\/70,
+.dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+
+.dark .bg-amber-50,
+.dark .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+}
+
+.dark .bg-sky-50,
+.dark .bg-blue-50,
+.dark .bg-blue-100 {
+  background-color: rgba(56, 189, 248, 0.14) !important;
+}
+
+.dark .bg-violet-50,
+.dark .bg-violet-100,
+.dark .bg-indigo-50 {
+  background-color: rgba(139, 92, 246, 0.14) !important;
+}
+
+.dark .bg-gray-50,
+.dark .bg-gray-100,
+.dark .bg-gray-200,
+.dark .bg-neutral-50,
+.dark .bg-neutral-100,
+.dark .bg-neutral-200 {
+  background-color: var(--color-surface-container-high) !important;
 }
 
 .dark .border-outline-variant\/60 {
@@ -138,4 +205,13 @@
 .dark .border-outline-variant\/30 {
   border-color: rgba(45, 58, 49, 0.3) !important;
 }
+
+/* Final high-specificity guard: solid bright-green (#4ADE80 / accent-green) buttons & badges always render dark text */
+html.dark .bg-\[\#4ADE80\],
+html.dark .bg-accent-green,
+html.dark .bg-\[\#4ADE80\] *,
+html.dark .bg-accent-green * {
+  color: #001b0f !important;
+}
+
 
