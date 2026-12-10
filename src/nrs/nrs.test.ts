@@ -75,8 +75,14 @@ describe('TIN validation', () => {
 describe('tax year config', () => {
   it('falls back to the nearest earlier year', () => {
     expect(getTaxYearConfig(2026).year).toBe(2026);
-    expect(getTaxYearConfig(2030).year).toBe(2026);
+    expect(getTaxYearConfig(2027).year).toBe(2027);
+    expect(getTaxYearConfig(2030).year).toBe(2027);
     expect(getTaxYearConfig(2010).year).toBe(2025);
+  });
+  it('raises the WHT small-business monthly limit to ₦8m from 2027', () => {
+    expect(getTaxYearConfig(2026).whtSmallBusinessMonthlyThresholdKobo).toBe(200_000_000);
+    expect(getTaxYearConfig(2027).whtSmallBusinessMonthlyThresholdKobo).toBe(800_000_000);
+    expect(getTaxYearConfig(2027).whtSmallPayeeExempt).toBe(true);
   });
   it('computes due dates in the following month', () => {
     expect(dueDateForPeriod('2026-10', 21)).toBe('2026-11-21');

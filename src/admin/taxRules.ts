@@ -21,6 +21,8 @@ export type EditableTaxYear = Pick<
   | 'vatReturnDueDay'
   | 'whtRemittanceDueDay'
   | 'proofRequiredAboveKobo'
+  | 'whtSmallBusinessMonthlyThresholdKobo'
+  | 'whtSmallPayeeExempt'
   | 'verified'
   | 'verifiedBy'
   | 'verifiedOn'
@@ -100,6 +102,8 @@ export function normalizeTaxRules(raw: unknown): TaxRulesDoc {
       if (isNonNegInt(c.vatReturnDueDay) && c.vatReturnDueDay >= 1 && c.vatReturnDueDay <= 28) clean.vatReturnDueDay = c.vatReturnDueDay;
       if (isNonNegInt(c.whtRemittanceDueDay) && c.whtRemittanceDueDay >= 1 && c.whtRemittanceDueDay <= 28) clean.whtRemittanceDueDay = c.whtRemittanceDueDay;
       if (isNonNegInt(c.proofRequiredAboveKobo)) clean.proofRequiredAboveKobo = c.proofRequiredAboveKobo;
+      if (isNonNegInt(c.whtSmallBusinessMonthlyThresholdKobo)) clean.whtSmallBusinessMonthlyThresholdKobo = c.whtSmallBusinessMonthlyThresholdKobo;
+      if (typeof c.whtSmallPayeeExempt === 'boolean') clean.whtSmallPayeeExempt = c.whtSmallPayeeExempt;
       if (typeof c.verified === 'boolean') clean.verified = c.verified;
       if (typeof c.verifiedBy === 'string') clean.verifiedBy = c.verifiedBy.slice(0, 120);
       if (typeof c.verifiedOn === 'string') clean.verifiedOn = c.verifiedOn.slice(0, 10);
@@ -168,7 +172,8 @@ export function diffTaxYear(edited: TaxYearConfig): Partial<EditableTaxYear> {
   const keys: (keyof EditableTaxYear)[] = [
     'vatRateBps', 'vatRegistrationThresholdKobo', 'smallCompanyTurnoverThresholdKobo',
     'smallCompanyFixedAssetsThresholdKobo', 'vatReturnDueDay', 'whtRemittanceDueDay',
-    'proofRequiredAboveKobo', 'verified', 'verifiedBy', 'verifiedOn', 'legalBasis', 'notes',
+    'proofRequiredAboveKobo', 'whtSmallBusinessMonthlyThresholdKobo', 'whtSmallPayeeExempt',
+    'verified', 'verifiedBy', 'verifiedOn', 'legalBasis', 'notes',
   ];
   const out: Partial<EditableTaxYear> = {};
   for (const k of keys) {

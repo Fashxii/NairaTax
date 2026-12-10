@@ -7,7 +7,7 @@ import {
   hasAnyOverride,
   DEFAULT_OVERRIDES,
 } from './statutoryOverrides';
-import { calculateCIT, resolveCompanyTier, CIT_TIERS } from './citEngine';
+import { calculateCIT, resolveCompanyTier, getCitTiers } from './citEngine';
 import { calculatePIT, DEDUCTION_AMOUNTS, PITDeductionConfig } from './taxEngine';
 
 describe('normalizeOverrides', () => {
@@ -57,11 +57,12 @@ describe('resolveVatActive', () => {
 describe('CIT bracket override', () => {
   const input = {
     grossTurnover: 200_000_000, totalRevenue: 200_000_000, allowableExpenses: 150_000_000,
-    capitalAllowances: 0, lossesCarriedForward: 0, isTechLevySector: false,
+    capitalAllowances: 0, lossesCarriedForward: 0, isTechLevySector: false, taxYear: 2026,
   };
 
   it('auto uses turnover classification', () => {
-    expect(resolveCompanyTier(200_000_000)).toBe(CIT_TIERS[2]);
+    const tiers = getCitTiers(2026);
+    expect(resolveCompanyTier(200_000_000, 'auto', 2026)).toEqual(tiers[tiers.length - 1]);
     expect(calculateCIT(input).isBracketOverridden).toBe(false);
   });
 

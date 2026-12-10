@@ -401,9 +401,30 @@ export function calculateStampDuty(
 }
 
 // ─── Capital Gains Tax (CGT) Calculator ──────────────────────────────────────
+//
+// Nigeria Tax Act 2025 (tax years 2026 onwards):
+//  • Individuals: chargeable gains are taxed at the progressive PIT rates
+//    (0%–25%), stacked on top of the taxpayer's other taxable income.
+//  • Companies: gains are taxed at the CIT rate (30%); small companies are exempt.
+//  • Shares: exempt where disposal proceeds in any 12 months are below ₦150m
+//    and the total gain is ₦10m or less, or where the proceeds are reinvested
+//    in shares of a Nigerian company.
+//  • An individual's principal private residence is exempt.
+//
+// Legacy regime (tax years up to 2025): flat 10%, NGX-listed shares exempt.
 
-/** Nigerian CGT rate: flat 10% on chargeable gains */
+/** Legacy flat CGT rate (repealed from 2026). */
 export const CGT_RATE = 0.10;
+
+/** NTA 2025: company gains are taxed at the CIT rate. */
+export const CGT_COMPANY_RATE = 0.30;
+
+/** NTA 2025 share-disposal exemption limits. */
+export const CGT_SHARE_PROCEEDS_LIMIT = 150_000_000;
+export const CGT_SHARE_GAIN_LIMIT = 10_000_000;
+
+export type CGTTaxpayerType = 'individual' | 'company';
+export type CGTAssetType = 'property' | 'shares' | 'other';
 
 export interface CGTInput {
   assetDescription: string;
@@ -412,10 +433,26 @@ export interface CGTInput {
   improvementCosts: number;
   legalFees: number;
   agentCommission: number;
-  /** Whether asset is shares traded on NSE (exempt) */
-  isNSEListed: boolean;
-  /** Whether disposal is a gift between family members (exempt) */
+  /** Legacy (≤ 2025): shares listed on the Nigerian Exchange (exempt). */
+  isNSEListed?: boolean;
+  /** Disposal is a gift between family members (no consideration) — exempt. */
   isFamilyGift: boolean;
+  /** Tax year of disposal. Defaults to the current calendar year. */
+  taxYear?: number;
+  /** Who is disposing of the asset. Defaults to 'individual'. */
+  taxpayerType?: CGTTaxpayerType;
+  /** Asset category. Defaults to 'property'. */
+  assetType?: CGTAssetType;
+  /** Individual: other taxable income for the year (sets the marginal PIT band). */
+  otherTaxableIncome?: number;
+  /** Individual: the asset is the taxpayer's principal private residence. */
+  isPrincipalResidence?: boolean;
+  /** Company: the company qualifies as a small company. */
+  isSmallCompany?: boolean;
+  /** Shares: total share-disposal proceeds in the 12 months (defaults to this disposal). */
+  shareProceeds12Months?: number;
+  /** Shares: proceeds are reinvested in shares of a Nigerian company. */
+  sharesReinvested?: boolean;
 }
 
 export interface CGTResult {
@@ -426,57 +463,102 @@ export interface CGTResult {
   chargeableGain: number;
   isExempt: boolean;
   exemptionReason?: string;
+  /** Effective rate applied to the chargeable gain (0–1). */
   cgtRate: number;
   cgtLiability: number;
   netProceeds: number;
+  regime: 'NTA_2025' | 'LEGACY';
+  /** Short description of how the rate was derived. */
+  rateBasis: string;
 }
 
 /**
  * Calculate Capital Gains Tax on disposal of a capital asset.
  */
 export function calculateCGT(input: CGTInput): CGTResult {
-  // Check exemptions
-  if (input.isNSEListed) {
+  const taxYear = input.taxYear ?? new Date().getFullYear();
+  const regime: CGTResult['regime'] = taxYear >= 2026 ? 'NTA_2025' : 'LEGACY';
+  const taxpayerType = input.taxpayerType ?? 'individual';
+  const assetType = input.assetType ?? (input.isNSEListed ? 'shares' : 'property');
+
+  const allowableExpenses = input.improvementCosts + input.legalFees + input.agentCommission;
+  const chargeableGain = Math.max(0, input.disposalProceeds - input.acquisitionCost - allowableExpenses);
+
+  const exempt = (reason: string): CGTResult => ({
+    assetDescription: input.assetDescription,
+    disposalProceeds: input.disposalProceeds,
+    acquisitionCost: input.acquisitionCost,
+    allowableExpenses,
+    chargeableGain,
+    isExempt: true,
+    exemptionReason: reason,
+    cgtRate: 0,
+    cgtLiability: 0,
+    netProceeds: input.disposalProceeds,
+    regime,
+    rateBasis: 'Exempt',
+  });
+
+  if (input.isFamilyGift) return exempt('Gifts between family members are exempt from CGT');
+
+  if (regime === 'LEGACY') {
+    if (input.isNSEListed) {
+      return exempt('Shares listed on the Nigerian Stock Exchange are exempt from CGT (Finance Act 2021)');
+    }
+    const cgtLiability = Math.round(chargeableGain * CGT_RATE);
     return {
       assetDescription: input.assetDescription,
       disposalProceeds: input.disposalProceeds,
       acquisitionCost: input.acquisitionCost,
-      allowableExpenses: 0,
-      chargeableGain: 0,
-      isExempt: true,
-      exemptionReason: 'Shares listed on the Nigerian Stock Exchange are exempt from CGT (Finance Act 2021)',
-      cgtRate: 0,
-      cgtLiability: 0,
-      netProceeds: input.disposalProceeds,
+      allowableExpenses,
+      chargeableGain,
+      isExempt: false,
+      cgtRate: CGT_RATE,
+      cgtLiability,
+      netProceeds: input.disposalProceeds - cgtLiability,
+      regime,
+      rateBasis: 'Flat 10% (Capital Gains Tax Act, up to 2025)',
     };
   }
 
-  if (input.isFamilyGift) {
+  // ── Nigeria Tax Act 2025 ──
+  if (assetType === 'shares') {
+    if (input.sharesReinvested) {
+      return exempt('Share proceeds reinvested in shares of a Nigerian company are exempt (Nigeria Tax Act 2025)');
+    }
+    const proceeds12m = input.shareProceeds12Months ?? input.disposalProceeds;
+    if (proceeds12m < CGT_SHARE_PROCEEDS_LIMIT && chargeableGain <= CGT_SHARE_GAIN_LIMIT) {
+      return exempt('Share disposals under ₦150m in 12 months with gains of ₦10m or less are exempt (Nigeria Tax Act 2025)');
+    }
+  }
+
+  if (taxpayerType === 'individual' && input.isPrincipalResidence) {
+    return exempt("Gains on an individual's principal private residence are exempt (Nigeria Tax Act 2025)");
+  }
+
+  if (taxpayerType === 'company') {
+    if (input.isSmallCompany) return exempt('Small companies are exempt from tax on capital gains (Nigeria Tax Act 2025)');
+    const cgtLiability = Math.round(chargeableGain * CGT_COMPANY_RATE);
     return {
       assetDescription: input.assetDescription,
       disposalProceeds: input.disposalProceeds,
       acquisitionCost: input.acquisitionCost,
-      allowableExpenses: 0,
-      chargeableGain: 0,
-      isExempt: true,
-      exemptionReason: 'Gifts between family members are exempt from CGT',
-      cgtRate: 0,
-      cgtLiability: 0,
-      netProceeds: input.disposalProceeds,
+      allowableExpenses,
+      chargeableGain,
+      isExempt: false,
+      cgtRate: CGT_COMPANY_RATE,
+      cgtLiability,
+      netProceeds: input.disposalProceeds - cgtLiability,
+      regime,
+      rateBasis: 'Company rate 30% (Nigeria Tax Act 2025)',
     };
   }
 
-  const allowableExpenses =
-    input.improvementCosts + input.legalFees + input.agentCommission;
-
-  const chargeableGain = Math.max(
-    0,
-    input.disposalProceeds - input.acquisitionCost - allowableExpenses
+  // Individual: tax on (other income + gain) minus tax on other income alone.
+  const other = Math.max(0, input.otherTaxableIncome ?? 0);
+  const cgtLiability = Math.round(
+    applyProgressiveBands(other + chargeableGain).annualTax - applyProgressiveBands(other).annualTax,
   );
-
-  const cgtLiability = Math.round(chargeableGain * CGT_RATE);
-  const netProceeds = input.disposalProceeds - cgtLiability;
-
   return {
     assetDescription: input.assetDescription,
     disposalProceeds: input.disposalProceeds,
@@ -484,9 +566,11 @@ export function calculateCGT(input: CGTInput): CGTResult {
     allowableExpenses,
     chargeableGain,
     isExempt: false,
-    cgtRate: CGT_RATE,
+    cgtRate: chargeableGain > 0 ? cgtLiability / chargeableGain : 0,
     cgtLiability,
-    netProceeds,
+    netProceeds: input.disposalProceeds - cgtLiability,
+    regime,
+    rateBasis: 'Progressive PIT bands 0%–25% on top of other income (Nigeria Tax Act 2025)',
   };
 }
 

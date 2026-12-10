@@ -5,9 +5,11 @@ import {
   CheckCircle2, Info, Building, User
 } from 'lucide-react';
 import {
-  WHT_RATE_SCHEDULE, WHTTransaction, calculateWHT,
+  WHT_RATE_SCHEDULE, WHTTransaction, WHTContext, calculateWHT,
   generateCreditNoteRef, computeWHTSummary
 } from '../../utils/whtEngine';
+import { getTaxYearConfig } from '../../nrs/taxYearConfig';
+import { koboToNaira } from '../../nrs/money';
 import { formatNaira } from '../../utils/taxEngine';
 import { useUserPersistedState } from '../../utils/userScope';
 
@@ -77,19 +79,37 @@ const WHTTrackerTab = memo(function WHTTrackerTab() {
   const [newPayeeType, setNewPayeeType] = useState<'company' | 'individual'>('company');
   const [newPaymentTypeId, setNewPaymentTypeId] = useState('professional-fees');
   const [newGrossAmount, setNewGrossAmount] = useState('');
+  const [payerIsSmall, setPayerIsSmall] = useState(false);
+  const [payeeIsSmall, setPayeeIsSmall] = useState(false);
 
   const summary = useMemo(() => computeWHTSummary(transactions), [transactions]);
+  const today = new Date().toISOString().split('T')[0];
+
+  /** Small-business relief facts for the payment being recorded. */
+  const whtContext = (): WHTContext => {
+    const month = today.slice(0, 7);
+    const name = newPayeeName.trim().toLowerCase();
+    return {
+      date: today,
+      payerIsSmallCompany: payerIsSmall,
+      payeeHasTIN: /^\d{8,14}$/.test(newPayeeTIN.replace(/\D/g, '')),
+      payeeIsSmallCompany: newPayeeType === 'company' && payeeIsSmall,
+      payeeMonthToDateGross: name
+        ? transactions.filter(t => t.date.startsWith(month) && t.payeeName.trim().toLowerCase() === name).reduce((s, t) => s + t.grossAmount, 0)
+        : 0,
+    };
+  };
 
   const handleAddTransaction = () => {
     const gross = parseFloat(newGrossAmount);
     if (!newPayeeName.trim() || isNaN(gross) || gross <= 0) return;
 
-    const { whtRate, whtAmount, netPayment } = calculateWHT(gross, newPaymentTypeId, newPayeeType);
+    const { whtRate, whtAmount, netPayment, exempt, exemptionReason } = calculateWHT(gross, newPaymentTypeId, newPayeeType, whtContext());
     const rateEntry = WHT_RATE_SCHEDULE.find(r => r.id === newPaymentTypeId);
 
     const newTx: WHTTransaction = {
       id: 'wht-' + Date.now(),
-      date: new Date().toISOString().split('T')[0],
+      date: today,
       payeeType: newPayeeType,
       payeeName: newPayeeName.trim(),
       payeeTIN: newPayeeTIN.trim() || undefined,
@@ -98,7 +118,8 @@ const WHTTrackerTab = memo(function WHTTrackerTab() {
       whtRate,
       whtAmount,
       netPayment,
-      status: 'pending',
+      status: exempt ? 'exempt' : 'pending',
+      exemptionReason,
     };
 
     setTransactions([newTx, ...transactions]);
@@ -120,14 +141,16 @@ const WHTTrackerTab = memo(function WHTTrackerTab() {
     setNewPayeeType('company');
     setNewPaymentTypeId('professional-fees');
     setNewGrossAmount('');
+    setPayeeIsSmall(false);
   };
 
   // Preview calculation for the add form
   const previewCalc = useMemo(() => {
     const gross = parseFloat(newGrossAmount);
     if (isNaN(gross) || gross <= 0) return null;
-    return calculateWHT(gross, newPaymentTypeId, newPayeeType);
-  }, [newGrossAmount, newPaymentTypeId, newPayeeType]);
+    return calculateWHT(gross, newPaymentTypeId, newPayeeType, whtContext());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newGrossAmount, newPaymentTypeId, newPayeeType, newPayeeTIN, newPayeeName, payerIsSmall, payeeIsSmall, transactions]);
 
   return (
     <motion.section
@@ -160,7 +183,7 @@ const WHTTrackerTab = memo(function WHTTrackerTab() {
           { label: 'Total Gross Payments', value: formatNaira(summary.totalGrossPayments), color: 'text-on-surface' },
           { label: 'Total WHT Deducted', value: formatNaira(summary.totalWHTDeducted), color: 'text-primary-container' },
           { label: 'Pending Remittance', value: formatNaira(summary.pendingRemittance), color: 'text-amber-600' },
-          { label: 'Remitted to FIRS', value: formatNaira(summary.remittedTotal), color: 'text-emerald-600' },
+          { label: 'Remitted to NRS', value: formatNaira(summary.remittedTotal), color: 'text-emerald-600' },
         ].map(card => (
           <div key={card.label} className="bg-white border border-outline-variant rounded-xl p-4 shadow-xs">
             <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">{card.label}</p>
@@ -229,7 +252,9 @@ const WHTTrackerTab = memo(function WHTTrackerTab() {
                       ? 'bg-emerald-50 text-emerald-700'
                       : tx.status === 'credited'
                         ? 'bg-blue-50 text-blue-700'
-                        : 'bg-amber-50 text-amber-700'
+                        : tx.status === 'exempt'
+                          ? 'bg-gray-100 text-gray-700'
+                          : 'bg-amber-50 text-amber-700'
                     }`}>
                     {tx.status}
                   </span>
@@ -269,6 +294,12 @@ const WHTTrackerTab = memo(function WHTTrackerTab() {
                         <span className="text-[10px] font-bold text-emerald-600">Credit Note: {tx.creditNoteRef}</span>
                       </div>
                     )}
+                    {tx.exemptionReason && (
+                      <div className="mt-2 flex items-start gap-1.5">
+                        <Info className="w-3 h-3 text-on-surface-variant mt-0.5" />
+                        <span className="text-[10px] font-semibold text-on-surface-variant">{tx.exemptionReason}</span>
+                      </div>
+                    )}
                     {tx.status === 'pending' && (
                       <button
                         onClick={(e) => { e.stopPropagation(); handleMarkRemitted(tx.id); }}
@@ -290,7 +321,8 @@ const WHTTrackerTab = memo(function WHTTrackerTab() {
       <div className="flex items-start gap-3 p-4 bg-surface-container-low border border-outline-variant rounded-xl">
         <Info className="w-4 h-4 text-on-surface-variant flex-shrink-0 mt-0.5" />
         <p className="text-[10px] text-on-surface-variant leading-relaxed">
-          <strong className="text-on-surface">WHT Obligations:</strong> Payers must deduct WHT and remit to FIRS within 21 days of the transaction. Credit notes must be issued to payees for offset against their final tax liability. WHT is an advance payment — not a final tax.
+          <strong className="text-on-surface">WHT Obligations:</strong> Payers must deduct WHT and remit to the NRS by day {getTaxYearConfig(new Date().getFullYear()).whtRemittanceDueDay} of the following month. Credit notes must be issued to payees for offset against their final tax liability. WHT is an advance payment — not a final tax.{' '}
+          <strong className="text-on-surface">Small-business relief:</strong> a small-company payer need not deduct WHT from a supplier with a valid TIN while that supplier's total for the month is within {(() => { const k = getTaxYearConfig(new Date().getFullYear()).whtSmallBusinessMonthlyThresholdKobo; return k !== undefined ? `₦${(koboToNaira(k) / 1_000_000).toLocaleString()}m` : 'the statutory limit'; })()} (rising to ₦{(() => { const k = getTaxYearConfig(2027).whtSmallBusinessMonthlyThresholdKobo; return k !== undefined ? (koboToNaira(k) / 1_000_000).toLocaleString() : '8'; })()}m from 1 January 2027, when payments to self-declared small companies with a TIN also become exempt).
         </p>
       </div>
 
@@ -382,8 +414,28 @@ const WHTTrackerTab = memo(function WHTTrackerTab() {
                   />
                 </div>
 
+                {/* Small-business relief */}
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2 text-[11px] cursor-pointer">
+                    <input type="checkbox" checked={payerIsSmall} onChange={e => setPayerIsSmall(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#013220]" />
+                    <span><span className="font-bold text-on-surface">My business is a small company</span><span className="block text-[10px] text-on-surface-variant">No WHT on suppliers with a valid TIN up to the monthly limit</span></span>
+                  </label>
+                  {newPayeeType === 'company' && (
+                    <label className="flex items-start gap-2 text-[11px] cursor-pointer">
+                      <input type="checkbox" checked={payeeIsSmall} onChange={e => setPayeeIsSmall(e.target.checked)} className="mt-0.5 w-4 h-4 accent-[#013220]" />
+                      <span><span className="font-bold text-on-surface">Payee has self-declared small-company status</span><span className="block text-[10px] text-on-surface-variant">Exempt from 1 January 2027 when the payee has a valid TIN</span></span>
+                    </label>
+                  )}
+                </div>
+
                 {/* Live Preview */}
-                {previewCalc && (
+                {previewCalc?.exempt && (
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    <p className="text-[10px] text-emerald-800 leading-relaxed">{previewCalc.exemptionReason}</p>
+                  </div>
+                )}
+                {previewCalc && !previewCalc.exempt && (
                   <div className="bg-surface-container-low rounded-lg p-3 grid grid-cols-3 gap-3 text-[10px]">
                     <div>
                       <span className="text-on-surface-variant font-bold">WHT Rate</span>

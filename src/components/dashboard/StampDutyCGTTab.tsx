@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import {
   STAMP_DUTY_CATEGORIES, calculateStampDuty, StampDutyResult,
-  calculateCGT, CGTInput, CGTResult
+  calculateCGT, CGTInput, CGTResult, CGTAssetType, CGTTaxpayerType
 } from '../../utils/taxEngine';
 import { formatNaira } from '../../utils/taxEngine';
 
@@ -28,7 +28,16 @@ const StampDutyCGTTab = memo(function StampDutyCGTTab() {
   const [cgtAgentCommission, setCgtAgentCommission] = useState('1700000');
   const [cgtIsNSE, setCgtIsNSE] = useState(false);
   const [cgtIsFamilyGift, setCgtIsFamilyGift] = useState(false);
+  const [cgtTaxYear, setCgtTaxYear] = useState(() => Math.max(2025, Math.min(2027, new Date().getFullYear())));
+  const [cgtTaxpayer, setCgtTaxpayer] = useState<CGTTaxpayerType>('individual');
+  const [cgtAssetType, setCgtAssetType] = useState<CGTAssetType>('property');
+  const [cgtOtherIncome, setCgtOtherIncome] = useState('6000000');
+  const [cgtIsResidence, setCgtIsResidence] = useState(false);
+  const [cgtIsSmallCo, setCgtIsSmallCo] = useState(false);
+  const [cgtShareProceeds12m, setCgtShareProceeds12m] = useState('');
+  const [cgtReinvested, setCgtReinvested] = useState(false);
   const [cgtResult, setCgtResult] = useState<CGTResult | null>(null);
+  const cgtIsNTA = cgtTaxYear >= 2026;
 
   const handleCalcStampDuty = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -47,9 +56,40 @@ const StampDutyCGTTab = memo(function StampDutyCGTTab() {
       agentCommission: parseFloat(cgtAgentCommission) || 0,
       isNSEListed: cgtIsNSE,
       isFamilyGift: cgtIsFamilyGift,
+      taxYear: cgtTaxYear,
+      taxpayerType: cgtTaxpayer,
+      assetType: cgtAssetType,
+      otherTaxableIncome: parseFloat(cgtOtherIncome) || 0,
+      isPrincipalResidence: cgtIsResidence,
+      isSmallCompany: cgtIsSmallCo,
+      shareProceeds12Months: cgtShareProceeds12m ? parseFloat(cgtShareProceeds12m) || 0 : undefined,
+      sharesReinvested: cgtReinvested,
     };
     setCgtResult(calculateCGT(input));
   };
+
+  // Recalculate CGT when the year or taxpayer type changes
+  React.useEffect(() => {
+    handleCalcCGT();
+  }, [cgtTaxYear, cgtTaxpayer]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggle = (on: boolean, set: (v: boolean) => void, label: string, hint: string) => (
+    <div className="flex items-center justify-between p-3 bg-surface-container-low rounded-lg border border-outline-variant">
+      <div>
+        <span className="text-[10px] font-bold text-on-surface">{label}</span>
+        <p className="text-[9px] text-on-surface-variant">{hint}</p>
+      </div>
+      <button
+        type="button"
+        onClick={() => set(!on)}
+        className={`w-10 h-6 rounded-full transition-colors cursor-pointer flex items-center ${
+          on ? 'bg-primary-container justify-end' : 'bg-outline-variant justify-start'
+        }`}
+      >
+        <div className="w-5 h-5 rounded-full bg-white shadow-sm mx-0.5" />
+      </button>
+    </div>
+  );
 
   // Auto-calculate on mount
   React.useEffect(() => {
@@ -229,6 +269,45 @@ const StampDutyCGTTab = memo(function StampDutyCGTTab() {
               <h3 className="font-bold text-xs text-primary-container uppercase tracking-wider">Capital Gains Tax Calculator</h3>
 
               <form onSubmit={handleCalcCGT} className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold text-on-surface uppercase tracking-wider block">Tax Year</label>
+                    <select
+                      value={cgtTaxYear}
+                      onChange={e => setCgtTaxYear(Number(e.target.value))}
+                      className="w-full h-10 px-3 bg-background border border-outline rounded-lg text-xs font-semibold focus:outline-none focus:border-primary-container cursor-pointer"
+                    >
+                      <option value={2027}>2027</option>
+                      <option value={2026}>2026</option>
+                      <option value={2025}>2025 (old flat 10%)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold text-on-surface uppercase tracking-wider block">Disposed By</label>
+                    <select
+                      value={cgtTaxpayer}
+                      onChange={e => setCgtTaxpayer(e.target.value as CGTTaxpayerType)}
+                      disabled={!cgtIsNTA}
+                      className="w-full h-10 px-3 bg-background border border-outline rounded-lg text-xs font-semibold focus:outline-none focus:border-primary-container cursor-pointer disabled:opacity-50"
+                    >
+                      <option value="individual">Individual</option>
+                      <option value="company">Company</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-bold text-on-surface uppercase tracking-wider block">Asset Type</label>
+                  <select
+                    value={cgtAssetType}
+                    onChange={e => setCgtAssetType(e.target.value as CGTAssetType)}
+                    className="w-full h-10 px-3 bg-background border border-outline rounded-lg text-xs font-semibold focus:outline-none focus:border-primary-container cursor-pointer"
+                  >
+                    <option value="property">Land / Buildings</option>
+                    <option value="shares">Shares / Securities</option>
+                    <option value="other">Other asset (incl. digital assets)</option>
+                  </select>
+                </div>
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold text-on-surface uppercase tracking-wider block">
                     Asset Description
@@ -308,39 +387,44 @@ const StampDutyCGTTab = memo(function StampDutyCGTTab() {
                   </div>
                 </div>
 
-                {/* Exemptions */}
+                {/* Rate inputs & exemptions */}
+                {cgtIsNTA && cgtTaxpayer === 'individual' && (
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold text-on-surface uppercase tracking-wider block">
+                      Other Taxable Income This Year (₦)
+                    </label>
+                    <input
+                      type="number"
+                      value={cgtOtherIncome}
+                      onChange={e => setCgtOtherIncome(e.target.value)}
+                      className="w-full h-10 px-4 bg-background border border-outline rounded-lg text-xs font-semibold focus:outline-none focus:border-primary-container"
+                      placeholder="0"
+                    />
+                    <p className="text-[9px] text-on-surface-variant">Gains are added on top of this income and taxed at your PIT band rates</p>
+                  </div>
+                )}
+                {cgtIsNTA && cgtAssetType === 'shares' && (
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold text-on-surface uppercase tracking-wider block">
+                      Total Share Sales in the Last 12 Months (₦)
+                    </label>
+                    <input
+                      type="number"
+                      value={cgtShareProceeds12m}
+                      onChange={e => setCgtShareProceeds12m(e.target.value)}
+                      className="w-full h-10 px-4 bg-background border border-outline rounded-lg text-xs font-semibold focus:outline-none focus:border-primary-container"
+                      placeholder="Defaults to this sale"
+                    />
+                  </div>
+                )}
+
                 <div className="space-y-2 pt-2">
                   <p className="text-[10px] font-bold text-on-surface uppercase tracking-wider">Exemptions</p>
-                  <div className="flex items-center justify-between p-3 bg-surface-container-low rounded-lg border border-outline-variant">
-                    <div>
-                      <span className="text-[10px] font-bold text-on-surface">NSE Listed Shares</span>
-                      <p className="text-[9px] text-on-surface-variant">Shares traded on Nigerian Stock Exchange</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCgtIsNSE(!cgtIsNSE)}
-                      className={`w-10 h-6 rounded-full transition-colors cursor-pointer flex items-center ${
-                        cgtIsNSE ? 'bg-primary-container justify-end' : 'bg-outline-variant justify-start'
-                      }`}
-                    >
-                      <div className="w-5 h-5 rounded-full bg-white shadow-sm mx-0.5" />
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-surface-container-low rounded-lg border border-outline-variant">
-                    <div>
-                      <span className="text-[10px] font-bold text-on-surface">Gift to Family Member</span>
-                      <p className="text-[9px] text-on-surface-variant">Disposal is a gift between family</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCgtIsFamilyGift(!cgtIsFamilyGift)}
-                      className={`w-10 h-6 rounded-full transition-colors cursor-pointer flex items-center ${
-                        cgtIsFamilyGift ? 'bg-primary-container justify-end' : 'bg-outline-variant justify-start'
-                      }`}
-                    >
-                      <div className="w-5 h-5 rounded-full bg-white shadow-sm mx-0.5" />
-                    </button>
-                  </div>
+                  {!cgtIsNTA && toggle(cgtIsNSE, setCgtIsNSE, 'NSE Listed Shares', 'Shares traded on the Nigerian Exchange (2025 and earlier)')}
+                  {cgtIsNTA && cgtTaxpayer === 'individual' && toggle(cgtIsResidence, setCgtIsResidence, 'Principal Private Residence', 'Your main home')}
+                  {cgtIsNTA && cgtTaxpayer === 'company' && toggle(cgtIsSmallCo, setCgtIsSmallCo, 'Small Company', 'Turnover and fixed assets within the small-company limits')}
+                  {cgtIsNTA && cgtAssetType === 'shares' && toggle(cgtReinvested, setCgtReinvested, 'Proceeds Reinvested', 'Reinvested in shares of a Nigerian company')}
+                  {toggle(cgtIsFamilyGift, setCgtIsFamilyGift, 'Gift to Family Member', 'Disposal is a gift between family')}
                 </div>
 
                 <button
@@ -397,13 +481,18 @@ const StampDutyCGTTab = memo(function StampDutyCGTTab() {
                   <div className="flex items-center justify-between py-4 bg-primary-container/5 rounded-lg px-4 -mx-1 mt-2">
                     <div>
                       <span className="text-sm font-bold text-primary-container">CGT Payable</span>
-                      <span className="text-[10px] text-on-surface-variant ml-2">@ {cgtResult.isExempt ? '0' : '10'}%</span>
+                      <span className="text-[10px] text-on-surface-variant ml-2">@ {(cgtResult.cgtRate * 100).toFixed(cgtResult.cgtRate * 100 % 1 === 0 ? 0 : 1)}%{!cgtResult.isExempt && cgtResult.regime === 'NTA_2025' && cgtTaxpayer === 'individual' ? ' effective' : ''}</span>
                     </div>
                     <span className={`text-xl font-black font-mono ${
                       cgtResult.isExempt ? 'text-emerald-600' : 'text-primary-container'
                     }`}>
                       {formatNaira(cgtResult.cgtLiability)}
                     </span>
+                  </div>
+
+                  <div className="flex items-center justify-between py-2 text-[10px]">
+                    <span className="text-on-surface-variant font-bold">Rate Basis</span>
+                    <span className="font-semibold text-on-surface text-right">{cgtResult.rateBasis}</span>
                   </div>
 
                   <div className="flex items-center justify-between py-2 text-[10px]">
@@ -416,7 +505,10 @@ const StampDutyCGTTab = memo(function StampDutyCGTTab() {
                 <div className="flex items-start gap-3 p-4 bg-surface-container-low border border-outline-variant rounded-xl">
                   <Info className="w-4 h-4 text-on-surface-variant flex-shrink-0 mt-0.5" />
                   <p className="text-[10px] text-on-surface-variant leading-relaxed">
-                    <strong className="text-on-surface">Reference:</strong> Capital Gains Tax in Nigeria is levied at a flat rate of 10% on chargeable gains from disposal of capital assets. Exempt disposals include NSE-listed shares (Finance Act 2021), gifts between family members, and government-acquired properties. CGT returns must be filed within the year the gain is realized.
+                    <strong className="text-on-surface">Reference:</strong>{' '}
+                    {cgtResult.regime === 'NTA_2025'
+                      ? 'Under the Nigeria Tax Act 2025 (from 1 January 2026) the flat 10% CGT is abolished. Individuals pay tax on gains at their progressive PIT rates (0%–25%); companies pay 30%, and small companies are exempt. Share disposals are exempt where 12-month proceeds are under ₦150m and gains are ₦10m or less, or where proceeds are reinvested in Nigerian company shares. A principal private residence is exempt. Digital assets are chargeable.'
+                      : 'For 2025 and earlier, Capital Gains Tax was levied at a flat 10% on chargeable gains. Exempt disposals included NSE-listed shares (Finance Act 2021) and gifts between family members.'}
                   </p>
                 </div>
               </motion.div>

@@ -185,6 +185,7 @@ export function buildCitSummary(year: number, txs: LedgerTransaction[], isTechLe
     capitalAllowances: 0,
     lossesCarriedForward: 0,
     isTechLevySector,
+    taxYear: year,
     // Use this year's configured small-company limit instead of the engine's built-in tiers.
     bracketOverride: isSmallCompany ? 'small' : 'auto',
   });

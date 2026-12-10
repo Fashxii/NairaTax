@@ -17,7 +17,7 @@ import { defaultTaxYears, defaultWhtRates, diffTaxYear, type TaxRulesDoc } from 
 import { TAX_YEAR_CONFIGS, type TaxYearConfig } from '../../nrs/taxYearConfig';
 import { WHT_RATE_SCHEDULE, type WHTRateEntry } from '../../utils/whtEngine';
 import { TAX_BANDS } from '../../utils/taxEngine';
-import { CIT_TIERS } from '../../utils/citEngine';
+import { getCitTiers } from '../../utils/citEngine';
 import { koboToNaira, nairaToKobo } from '../../nrs/money';
 import { recordAuditLog } from '../../utils/auditLogger';
 
@@ -199,6 +199,11 @@ export default function TaxRulesPanel() {
             <input type="number" min={1} max={28} disabled={!canEdit} value={cfg.whtRemittanceDueDay} onChange={(e) => updateCfg({ whtRemittanceDueDay: Math.min(28, Math.max(1, parseInt(e.target.value) || 1)) })} className="w-full h-10 px-3 rounded-lg border border-outline-variant font-mono" />
           </label>
           {money('proofRequiredAboveKobo', 'Receipt required above', 'Compliance check flags missing proof above this')}
+          {money('whtSmallBusinessMonthlyThresholdKobo', 'WHT small-business monthly limit', 'Small-company payers skip WHT on TIN-holding suppliers up to this per month')}
+          <label className="flex items-start gap-2 text-xs pt-6">
+            <input type="checkbox" disabled={!canEdit} checked={cfg.whtSmallPayeeExempt === true} onChange={(e) => updateCfg({ whtSmallPayeeExempt: e.target.checked })} className="mt-0.5 w-4 h-4 accent-[#013220]" />
+            <span><span className="font-bold block">Small-company payees exempt from WHT</span><span className="text-[10px] text-on-surface-variant">Self-declared small companies with a valid TIN</span></span>
+          </label>
           <label className="block text-xs xl:col-span-1 md:col-span-2">
             <span className="font-bold block mb-1">Legal basis</span>
             <input disabled={!canEdit} value={cfg.legalBasis} onChange={(e) => updateCfg({ legalBasis: e.target.value })} className="w-full h-10 px-3 rounded-lg border border-outline-variant" />
@@ -276,9 +281,9 @@ export default function TaxRulesPanel() {
         </div>
         <div className="bg-white border border-outline-variant rounded-2xl p-6 shadow-xs">
           <h4 className="font-extrabold text-xs uppercase tracking-wider text-primary-container mb-1">CIT calculator tiers</h4>
-          <p className="text-[10px] text-on-surface-variant mb-3">Read-only — defined in code (src/utils/citEngine.ts). Note: still uses pre-2026 tiers; NRS Returns uses the small-company limit above.</p>
+          <p className="text-[10px] text-on-surface-variant mb-3">Read-only — defined in code (src/utils/citEngine.ts). Tax years 2026 onwards use the Nigeria Tax Act 2025 (small-company limit above; 30% otherwise plus 4% Development Levy).</p>
           <table className="w-full text-xs">
-            <tbody>{CIT_TIERS.map((t) => <tr key={t.label} className="border-t border-outline-variant/40"><td className="p-2">{t.label}<span className="block text-[10px] text-on-surface-variant">{t.description}</span></td><td className="p-2 text-right font-mono font-bold">{t.rateLabel}</td></tr>)}</tbody>
+            <tbody>{getCitTiers(cfg.year).map((t) => <tr key={t.label} className="border-t border-outline-variant/40"><td className="p-2">{t.label}<span className="block text-[10px] text-on-surface-variant">{t.description}</span></td><td className="p-2 text-right font-mono font-bold">{t.rateLabel}</td></tr>)}</tbody>
           </table>
         </div>
       </div>

@@ -5,13 +5,18 @@
  *  - WHT rate schedules for companies and individuals
  *  - Credit note generation and tracking
  *  - WHT liability calculation by payment type
+ *  - Small-business reliefs (payer threshold and small-company payees),
+ *    driven by the tax-year config (₦2m/month to 2026, ₦8m/month from 2027)
  *
  * References:
- *  - Withholding Tax Regulations (as amended)
- *  - FIRS WHT Schedule — Income Tax (Rates, etc.) Order
+ *  - Deduction of Tax at Source (Withholding) Regulations 2024 and 2026
+ *  - FIRS / NRS WHT Schedule — Income Tax (Rates, etc.) Order
  */
 
 // ─── WHT Rate Schedule ───────────────────────────────────────────────────────
+
+import { getTaxYearConfig } from '../nrs/taxYearConfig';
+import { koboToNaira } from '../nrs/money';
 
 export interface WHTRateEntry {
   id: string;
@@ -108,7 +113,9 @@ export interface WHTTransaction {
   whtAmount: number;
   netPayment: number;
   creditNoteRef?: string;
-  status: 'pending' | 'remitted' | 'credited';
+  status: 'pending' | 'remitted' | 'credited' | 'exempt';
+  /** Why no WHT was deducted (small-business reliefs). */
+  exemptionReason?: string;
 }
 
 export interface WHTSummary {
@@ -139,18 +146,75 @@ export function getWHTRate(
   return payeeType === 'company' ? entry.companyRate : entry.individualRate;
 }
 
+/** Facts used to test the small-business WHT reliefs. */
+export interface WHTContext {
+  /** Payment date (YYYY-MM-DD); selects the tax-year rules. Defaults to today. */
+  date?: string;
+  /** The payer is a small company. */
+  payerIsSmallCompany?: boolean;
+  /** The payee has a valid Tax Identification Number. */
+  payeeHasTIN?: boolean;
+  /** The payee is a company that has self-declared small-company status. */
+  payeeIsSmallCompany?: boolean;
+  /** Gross already paid to this payee earlier in the same month. */
+  payeeMonthToDateGross?: number;
+}
+
+export interface WHTCalculation {
+  whtRate: number;
+  whtAmount: number;
+  netPayment: number;
+  exempt: boolean;
+  exemptionReason?: string;
+}
+
+function formatNairaShort(naira: number): string {
+  return `₦${(naira / 1_000_000).toLocaleString('en-NG', { maximumFractionDigits: 1 })}m`;
+}
+
 /**
- * Calculate WHT on a single payment.
+ * Small-business reliefs from the Deduction of Tax at Source (Withholding)
+ * Regulations, using the thresholds configured for the payment's tax year.
+ */
+export function whtExemption(
+  grossAmount: number,
+  payeeType: 'company' | 'individual',
+  ctx: WHTContext = {},
+): string | undefined {
+  const year = Number((ctx.date ?? new Date().toISOString()).slice(0, 4)) || new Date().getFullYear();
+  const cfg = getTaxYearConfig(year);
+  if (cfg.whtSmallPayeeExempt && payeeType === 'company' && ctx.payeeIsSmallCompany && ctx.payeeHasTIN) {
+    return 'Payee is a self-declared small company with a valid TIN — exempt from WHT.';
+  }
+  const limitKobo = cfg.whtSmallBusinessMonthlyThresholdKobo;
+  if (limitKobo !== undefined && ctx.payerIsSmallCompany && ctx.payeeHasTIN) {
+    const limit = koboToNaira(limitKobo);
+    const monthTotal = (ctx.payeeMonthToDateGross ?? 0) + grossAmount;
+    if (monthTotal <= limit) {
+      return `Small-business payer: supplier has a TIN and this month's total (${formatNairaShort(monthTotal)}) is within the ${formatNairaShort(limit)} limit — no WHT deducted.`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Calculate WHT on a single payment, applying small-business reliefs when
+ * `ctx` is supplied.
  */
 export function calculateWHT(
   grossAmount: number,
   paymentTypeId: string,
-  payeeType: 'company' | 'individual'
-): { whtRate: number; whtAmount: number; netPayment: number } {
+  payeeType: 'company' | 'individual',
+  ctx?: WHTContext,
+): WHTCalculation {
   const rate = getWHTRate(paymentTypeId, payeeType);
+  const exemptionReason = ctx ? whtExemption(grossAmount, payeeType, ctx) : undefined;
+  if (exemptionReason) {
+    return { whtRate: 0, whtAmount: 0, netPayment: grossAmount, exempt: true, exemptionReason };
+  }
   const whtAmount = Math.round(grossAmount * rate);
   const netPayment = grossAmount - whtAmount;
-  return { whtRate: rate, whtAmount, netPayment };
+  return { whtRate: rate, whtAmount, netPayment, exempt: false };
 }
 
 /**

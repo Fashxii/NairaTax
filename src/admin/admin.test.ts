@@ -152,14 +152,14 @@ describe('tax rule overrides', () => {
   });
 
   it('adds new tax years inheriting from the previous year', () => {
-    applyTaxRules(normalizeTaxRules({ taxYears: { '2027': { vatRateBps: 1000 } } }));
-    const y = getTaxYearConfig(2027);
-    expect(y.year).toBe(2027);
+    applyTaxRules(normalizeTaxRules({ taxYears: { '2028': { vatRateBps: 1000 } } }));
+    const y = getTaxYearConfig(2028);
+    expect(y.year).toBe(2028);
     expect(y.vatRateBps).toBe(1000);
     expect(y.verified).toBe(false);
-    expect(y.smallCompanyTurnoverThresholdKobo).toBe(getTaxYearConfig(2026).smallCompanyTurnoverThresholdKobo);
+    expect(y.smallCompanyTurnoverThresholdKobo).toBe(getTaxYearConfig(2027).smallCompanyTurnoverThresholdKobo);
     applyTaxRules(null);
-    expect(TAX_YEAR_CONFIGS.some((c) => c.year === 2027)).toBe(false);
+    expect(TAX_YEAR_CONFIGS.some((c) => c.year === 2028)).toBe(false);
     expect(WHT_RATE_SCHEDULE.length).toBeGreaterThan(0);
   });
 

@@ -5,7 +5,7 @@ import {
   Info, Sparkles, CheckCircle2
 } from 'lucide-react';
 import {
-  calculateCIT, CITInput, CITResult, CIT_TIERS, resolveCompanyTier
+  calculateCIT, CITInput, CITResult, getCitTiers, resolveCompanyTier, citRegimeForYear
 } from '../../utils/citEngine';
 import {
   ASSET_CLASSES, calculateAssetAllowance, AllowanceResult
@@ -25,6 +25,11 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
   const [capitalAllowancesInput, setCapitalAllowancesInput] = useState('3500000');
   const [lossesForward, setLossesForward] = useState('0');
   const [isTechSector, setIsTechSector] = useState(false);
+  const [taxYear, setTaxYear] = useState(() => Math.max(2025, Math.min(2027, new Date().getFullYear())));
+  const [fixedAssets, setFixedAssets] = useState('0');
+  const [isProfessionalServices, setIsProfessionalServices] = useState(false);
+  const isNTA = citRegimeForYear(taxYear) === 'NTA_2025';
+  const tiers = getCitTiers(taxYear);
 
   // Capital Allowances Calculator
   const [showAllowanceCalc, setShowAllowanceCalc] = useState(false);
@@ -44,15 +49,18 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
       capitalAllowances: parseFloat(capitalAllowancesInput) || 0,
       lossesCarriedForward: parseFloat(lossesForward) || 0,
       isTechLevySector: isTechSector,
+      taxYear,
+      fixedAssets: parseFloat(fixedAssets) || 0,
+      isProfessionalServices,
       bracketOverride,
     };
     setResult(calculateCIT(input));
   };
 
-  // Calculate on first render and whenever the admin override changes
+  // Calculate on first render and whenever the admin override or tax year changes
   useEffect(() => {
     handleCalculate();
-  }, [bracketOverride]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bracketOverride, taxYear]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handlePreviewAllowance = () => {
     const cost = parseFloat(assetCost);
@@ -70,7 +78,9 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
     setShowAllowanceCalc(false);
   };
 
-  const currentTier = resolveCompanyTier(parseFloat(grossTurnover) || 0, bracketOverride);
+  const currentTier = result?.taxYear === taxYear
+    ? tiers.find((t) => t.label === result.companyClassification) ?? resolveCompanyTier(parseFloat(grossTurnover) || 0, bracketOverride, taxYear)
+    : resolveCompanyTier(parseFloat(grossTurnover) || 0, bracketOverride, taxYear);
   const isOverridden = bracketOverride !== 'auto';
 
   return (
@@ -85,8 +95,24 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
           Company Income Tax (CIT) Calculator
         </h2>
         <p className="text-sm text-on-surface-variant mt-1">
-          Compute corporate tax liability under the Companies Income Tax Act (CITA) with capital allowances, minimum tax, and Education Tax (EDT).
+          {isNTA
+            ? 'Compute company tax under the Nigeria Tax Act 2025: 0% for small companies, 30% CIT plus the 4% Development Levy for everyone else.'
+            : 'Compute corporate tax under the repealed Companies Income Tax Act (CITA) for 2025 and earlier years, with minimum tax and Education Tax.'}
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider">Tax year</span>
+        {[2025, 2026, 2027].map((y) => (
+          <button
+            key={y}
+            type="button"
+            onClick={() => setTaxYear(y)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${taxYear === y ? 'bg-primary-container text-white border-primary-container' : 'bg-white text-on-surface-variant border-outline-variant'}`}
+          >
+            {y}{y < 2026 ? ' (old CITA)' : ''}
+          </button>
+        ))}
       </div>
 
       {isOverridden && (
@@ -99,8 +125,8 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
       )}
 
       {/* Classification Badges */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {CIT_TIERS.map(tier => (
+      <div className={`grid grid-cols-1 ${tiers.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
+        {tiers.map(tier => (
           <div
             key={tier.label}
             className={`p-4 rounded-xl border transition-all ${
@@ -150,7 +176,7 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
                   className="w-full h-11 px-4 bg-background border border-outline rounded-lg text-sm font-semibold focus:outline-none focus:border-primary-container"
                   placeholder="e.g. 75000000"
                 />
-                <p className="text-[9px] text-on-surface-variant">Used for company classification and minimum tax calculation</p>
+                <p className="text-[9px] text-on-surface-variant">Used for company classification{isNTA ? '' : ' and minimum tax calculation'}</p>
               </div>
 
               <div className="space-y-1.5">
@@ -283,6 +309,38 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
                 />
               </div>
 
+              {isNTA ? (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-bold text-on-surface uppercase tracking-wider block">
+                      Total Fixed Assets (₦)
+                    </label>
+                    <input
+                      type="number"
+                      value={fixedAssets}
+                      onChange={e => setFixedAssets(e.target.value)}
+                      className="w-full h-11 px-4 bg-background border border-outline rounded-lg text-sm font-semibold focus:outline-none focus:border-primary-container"
+                      placeholder="0"
+                    />
+                    <p className="text-[9px] text-on-surface-variant">Small-company status also requires fixed assets within the statutory limit</p>
+                  </div>
+                  <div className="flex items-center justify-between p-3 bg-surface-container-low rounded-lg border border-outline-variant">
+                    <div>
+                      <span className="text-[10px] font-bold text-on-surface">Professional Services Firm</span>
+                      <p className="text-[9px] text-on-surface-variant">Law, accounting, consulting, etc. — never classed as small</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsProfessionalServices(!isProfessionalServices)}
+                      className={`w-10 h-6 rounded-full transition-colors cursor-pointer flex items-center ${
+                        isProfessionalServices ? 'bg-primary-container justify-end' : 'bg-outline-variant justify-start'
+                      }`}
+                    >
+                      <div className="w-5 h-5 rounded-full bg-white shadow-sm mx-0.5" />
+                    </button>
+                  </div>
+                </>
+              ) : (
               <div className="flex items-center justify-between p-3 bg-surface-container-low rounded-lg border border-outline-variant">
                 <div>
                   <span className="text-[10px] font-bold text-on-surface">Technology Levy Sector</span>
@@ -298,6 +356,7 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
                   <div className="w-5 h-5 rounded-full bg-white shadow-sm mx-0.5" />
                 </button>
               </div>
+              )}
 
               <button
                 type="submit"
@@ -377,10 +436,34 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
                     </div>
                   )}
 
+                  {result.smallCompanyDisqualifier && (
+                    <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
+                      <p className="text-[10px] text-amber-800 leading-relaxed">
+                        <strong>Not a small company:</strong> {result.smallCompanyDisqualifier}
+                      </p>
+                    </div>
+                  )}
+
+                  {result.regime === 'NTA_2025' ? (
+                    <>
+                      <div className="flex items-center justify-between py-2 border-b border-outline-variant/30">
+                        <span className="text-xs text-on-surface">Development Levy at 4%</span>
+                        <span className="text-xs font-mono font-semibold text-on-surface">{formatNaira(result.developmentLevy)}</span>
+                      </div>
+                      {result.minimumEtrTopUp > 0 && (
+                        <div className="flex items-center justify-between py-2 border-b border-outline-variant/30">
+                          <span className="text-xs text-on-surface">15% Minimum ETR top-up</span>
+                          <span className="text-xs font-mono font-semibold text-on-surface">{formatNaira(result.minimumEtrTopUp)}</span>
+                        </div>
+                      )}
+                    </>
+                  ) : (
                   <div className="flex items-center justify-between py-2 border-b border-outline-variant/30">
                     <span className="text-xs text-on-surface">Education Tax (EDT) at 2.5%</span>
                     <span className="text-xs font-mono font-semibold text-on-surface">{formatNaira(result.educationTax)}</span>
                   </div>
+                  )}
 
                   {result.techLevy > 0 && (
                     <div className="flex items-center justify-between py-2 border-b border-outline-variant/30">
@@ -405,7 +488,10 @@ const CITCalculatorTab = memo(function CITCalculatorTab() {
               <div className="flex items-start gap-3 p-4 bg-surface-container-low border border-outline-variant rounded-xl">
                 <Info className="w-4 h-4 text-on-surface-variant flex-shrink-0 mt-0.5" />
                 <p className="text-[10px] text-on-surface-variant leading-relaxed">
-                  <strong className="text-on-surface">Reference:</strong> Computed under the Companies Income Tax Act (CITA) as amended by the Finance Acts. Small companies (turnover ≤ ₦25M) are exempt from CIT. Education Tax applies to all companies with assessable profit. Minimum tax (0.5% of gross turnover) applies where CIT computed is lower.
+                  <strong className="text-on-surface">Reference:</strong>{' '}
+                  {result.regime === 'NTA_2025'
+                    ? `Computed under the Nigeria Tax Act 2025 for ${result.taxYear}. Small companies (${tiers[0].description}) pay 0% CIT and no Development Levy. Other companies pay 30% CIT plus a 4% Development Levy on assessable profit, which replaces Tertiary Education Tax, the IT levy, the NASENI levy and the Police Trust Fund levy. The 0.5% turnover minimum tax was repealed; groups with turnover of ₦50bn or more must reach a 15% minimum effective tax rate. Thresholds are set in Admin → Tax Rules and await adviser confirmation.`
+                    : 'Computed under the Companies Income Tax Act (CITA) as amended by the Finance Acts, which applied up to the 2025 tax year. Small companies (turnover ≤ ₦25M) are exempt from CIT. Education Tax applies to all companies with assessable profit. Minimum tax (0.5% of gross turnover) applies where CIT computed is lower.'}
                 </p>
               </div>
             </motion.div>
